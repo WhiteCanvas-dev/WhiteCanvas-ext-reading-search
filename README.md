@@ -27,6 +27,10 @@ Lets you search names, folder names and tags by their Japanese reading, in hirag
 
 Press "Make readings again" to rebuild all readings.
 
+Media imported while the extension is off get no readings. "Make missing readings only" makes readings only for media that have none (media with readings are skipped, so it finishes sooner than rebuilding all).
+
+Removing the extension removes its readings. When you install it again, it notices at startup that the readings are gone and rebuilds them all.
+
 ## Good to know
 
 - This extension contains an executable (`plugin.exe`) that runs in a separate process. Windows only.

@@ -11,12 +11,17 @@
 //   reading/rebuild   { texts }                  → 全件を作り直す
 //   reading/update    { mediaIds }               → 指定のメディアを作り直す（Hook から）
 //   reading/updateQuery { query }                → 検索に合うメディアを作り直す（タグの名前が変わったとき）
+//   reading/missing   { texts }                  → 読みが無いメディアだけ作る（記録にあるものは飛ばす。T387）
+//
+// 読みを入れたメディアは record.rs の記録に残す。外して入れ直すと本体は読みを消しているのに記録は残るので、
+// 起動時に記録にあるメディアを読みで探し、当たらなければ全件を作り直す（T387）。
 //
 // texts は終わったときの通知の文言（Native では訳せないので JS が訳して渡す）。
 
 mod dict;
 mod kana;
 mod reading;
+mod record;
 
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -91,12 +96,20 @@ struct Texts {
     built_title: String,
     built_body: String,
     failed_title: String,
+    missing_title: String,
+    missing_body: String,
 }
 
 impl Texts {
     fn from(v: &Value) -> Self {
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        Self { built_title: s("builtTitle"), built_body: s("builtBody"), failed_title: s("failedTitle") }
+        Self {
+            built_title: s("builtTitle"),
+            built_body: s("builtBody"),
+            failed_title: s("failedTitle"),
+            missing_title: s("missingTitle"),
+            missing_body: s("missingBody"),
+        }
     }
 }
 
@@ -105,6 +118,10 @@ enum Job {
     Full(Texts),
     Ids(Vec<String>),
     Query(String),
+    /// 記録にあるメディアの読みが残っているか確かめ、消えていれば全件を作り直す（起動時）
+    Verify(Texts),
+    /// 読みが無いメディアだけ作る
+    Missing(Texts),
 }
 
 /// 画面に出す状態（reading/status）
@@ -187,12 +204,16 @@ fn handle(shared: &Arc<Shared>, method: &str, params: &Value) -> Result<Value, S
     match method {
         "reading/status" => Ok(status_json(shared)),
         "reading/start" => {
-            // 辞書があって、今の作り方でまだ作っていなければ全件を作る
+            // 辞書があって、今の作り方でまだ作っていない（記録をまだ付けていない）なら全件を作る。
+            // 作ってあれば、読みが本当に残っているかを確かめる（外して入れ直すと本体は読みを消している）
             let has_dict = dict::installed(&shared.data_dir);
             let state = dict::read_state(&shared.data_dir);
-            let needs = has_dict && state.built_with.as_deref() != Some(&built_key());
+            let texts = Texts::from(params.get("texts").unwrap_or(&Value::Null));
+            let needs = has_dict && (state.built_with.as_deref() != Some(&built_key()) || !state.recorded);
             if needs {
-                enqueue(shared, Job::Full(Texts::from(params.get("texts").unwrap_or(&Value::Null))));
+                enqueue(shared, Job::Full(texts));
+            } else if has_dict && state.built_with.is_some() {
+                enqueue(shared, Job::Verify(texts));
             }
             Ok(json!({ "dictionary": has_dict, "building": needs }))
         }
@@ -210,6 +231,14 @@ fn handle(shared: &Arc<Shared>, method: &str, params: &Value) -> Result<Value, S
             }
             set_status(shared, |s| s.error = None);
             enqueue(shared, Job::Full(Texts::from(params.get("texts").unwrap_or(&Value::Null))));
+            Ok(json!({ "queued": true }))
+        }
+        "reading/missing" => {
+            if !dict::installed(&shared.data_dir) {
+                return Err("dictionary_missing".into());
+            }
+            set_status(shared, |s| s.error = None);
+            enqueue(shared, Job::Missing(Texts::from(params.get("texts").unwrap_or(&Value::Null))));
             Ok(json!({ "queued": true }))
         }
         "reading/update" => {
@@ -276,12 +305,20 @@ fn enqueue(shared: &Shared, job: Job) {
     if matches!(job, Job::Full(_)) && q.iter().any(|j| matches!(j, Job::Full(_))) {
         return;
     }
+    // 全件の作り直しが待っていれば、確かめも「無いものだけ」も要らない。同じものが待っていても積まない
+    if matches!(job, Job::Verify(_) | Job::Missing(_))
+        && q.iter().any(|j| matches!(j, Job::Full(_)) || std::mem::discriminant(j) == std::mem::discriminant(&job))
+    {
+        return;
+    }
     q.push_back(job);
     shared.wake.notify_one();
 }
 
 fn worker(shared: Arc<Shared>) {
     let mut reader: Option<reading::Reader> = None;
+    // 読みを入れたメディアの記録。作業スレッドだけが触る
+    let mut record = record::Record::load(&shared.data_dir);
     loop {
         let job = {
             let mut q = shared.queue.lock().unwrap();
@@ -305,11 +342,17 @@ fn worker(shared: Arc<Shared>) {
             job
         };
         let result = match job {
-            Job::Download(texts) => run_download(&shared, &mut reader, &texts),
-            Job::Full(texts) => run_full(&shared, &mut reader, &texts),
-            Job::Ids(ids) => run_ids(&shared, &mut reader, &ids),
-            Job::Query(q) => run_query(&shared, &mut reader, &q),
+            Job::Download(texts) => run_download(&shared, &mut reader, &mut record, &texts),
+            Job::Full(texts) => run_full(&shared, &mut reader, &mut record, &texts),
+            Job::Ids(ids) => run_ids(&shared, &mut reader, &mut record, &ids),
+            Job::Query(q) => run_query(&shared, &mut reader, &mut record, &q),
+            Job::Verify(texts) => run_verify(&shared, &mut reader, &mut record, &texts),
+            Job::Missing(texts) => run_missing(&shared, &mut reader, &mut record, &texts),
         };
+        // 途中で失敗しても、そこまでに入れた分は記録に残す
+        if let Err(e) = record.save() {
+            shared.io.log("error", &format!("reading-search: save record: {e}"));
+        }
         if let Err(e) = result {
             shared.io.log("error", &format!("reading-search: {e}"));
             set_status(&shared, |s| s.error = Some(e));
@@ -326,7 +369,7 @@ fn ensure_reader<'a>(shared: &Shared, reader: &'a mut Option<reading::Reader>) -
     Ok(reader.as_mut().unwrap())
 }
 
-fn run_download(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, texts: &Texts) -> Result<(), String> {
+fn run_download(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, record: &mut record::Record, texts: &Texts) -> Result<(), String> {
     set_status(shared, |s| { s.phase = "downloading"; s.done = 0; s.total = dict::DICT_SIZE; });
     let progress = |done: u64, total: u64| set_status(shared, |s| { s.done = done; s.total = total; });
     if let Err(e) = dict::download(&shared.data_dir, &progress) {
@@ -334,7 +377,7 @@ fn run_download(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, text
         return Err(e);
     }
     *reader = None;
-    run_full(shared, reader, texts)
+    run_full(shared, reader, record, texts)
 }
 
 /// ソースの ID → ソースのルート（ソースの上のフォルダを読みに入れないため）
@@ -354,24 +397,54 @@ fn source_roots(shared: &Shared) -> Result<HashMap<String, String>, String> {
         .unwrap_or_default())
 }
 
-/// 本体の検索の結果の 1 ページぶんの読みを作って入れる。読みを入れた件数を返す
-fn apply_items(shared: &Shared, reader: &mut reading::Reader, roots: &HashMap<String, String>, items: &[Value]) -> Result<u64, String> {
+/// 1 件のメディアの読みの元の文字（名前・フォルダ名・タグ）と、そのまま含まれる文字（探す言葉を選ぶため）
+fn item_sources(item: &Value, roots: &HashMap<String, String>) -> (Vec<String>, String) {
+    let s = |k: &str| item.get(k).and_then(Value::as_str).unwrap_or("");
+    let tags: Vec<String> = item
+        .get("tags")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
+    let root = roots.get(s("library_id")).map(String::as_str).unwrap_or("");
+    let sources = reading::media_sources(s("filename"), s("relative_path"), root, &tags);
+    let raw = format!("{} {} {}", s("filename"), s("relative_path"), tags.join(" "));
+    (sources, raw)
+}
+
+/// どのメディアを作るか
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    /// 全部作り直す。読みが無くなったものからは前の読みを外す
+    All,
+    /// 記録に無いものだけ作る。読みが無ければ何もしない（記録に無い = 入れていないので、外す読みも無い）
+    MissingOnly,
+}
+
+/// 本体の検索の結果の 1 ページぶんの読みを作って入れ、記録を合わせる。読みを入れた件数を返す
+fn apply_items(
+    shared: &Shared,
+    reader: &mut reading::Reader,
+    record: &mut record::Record,
+    roots: &HashMap<String, String>,
+    items: &[Value],
+    mode: Mode,
+) -> Result<u64, String> {
     let mut with_reading = 0;
     for item in items {
         let Some(media_id) = item.get("media_id").and_then(Value::as_str) else { continue };
-        let s = |k: &str| item.get(k).and_then(Value::as_str).unwrap_or("");
-        let tags: Vec<String> = item
-            .get("tags")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-            .unwrap_or_default();
-        let root = roots.get(s("library_id")).map(String::as_str).unwrap_or("");
-        let sources = reading::media_sources(s("filename"), s("relative_path"), root, &tags);
+        if mode == Mode::MissingOnly && record.contains(media_id) {
+            continue;
+        }
+        let (sources, _) = item_sources(item, roots);
         let text = reading::media_text(reader, &sources);
         if text.is_empty() {
-            shared.io.call("app.extSearchText.remove", json!({ "mediaId": media_id }))?;
+            if mode == Mode::All {
+                shared.io.call("app.extSearchText.remove", json!({ "mediaId": media_id }))?;
+                record.remove(media_id);
+            }
         } else {
             shared.io.call("app.extSearchText.add", json!({ "mediaId": media_id, "text": text }))?;
+            record.add(media_id);
             with_reading += 1;
         }
     }
@@ -393,10 +466,12 @@ fn query_page(shared: &Shared, query: &str, offset: usize, ids: Option<&[String]
     Ok((items, total))
 }
 
-fn run_full(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, texts: &Texts) -> Result<(), String> {
+fn run_full(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, record: &mut record::Record, texts: &Texts) -> Result<(), String> {
     let result = (|| -> Result<u64, String> {
         let reader = ensure_reader(shared, reader)?;
         let roots = source_roots(shared)?;
+        // 作り直すので、前の記録は捨てる（入れ直しで読みが消えていた場合も、ここで記録が正しくなる）
+        record.clear()?;
         set_status(shared, |s| { s.phase = "building"; s.done = 0; s.total = 0; });
         let mut offset = 0;
         let mut count = 0;
@@ -405,7 +480,8 @@ fn run_full(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, texts: &
             if items.is_empty() {
                 break;
             }
-            count += apply_items(shared, reader, &roots, &items)?;
+            count += apply_items(shared, reader, record, &roots, &items, Mode::All)?;
+            record.save()?;
             offset += items.len();
             set_status(shared, |s| { s.done = offset as u64; s.total = total.max(offset as u64); });
         }
@@ -417,6 +493,7 @@ fn run_full(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, texts: &
                 built_with: Some(built_key()),
                 built_at: Some(dict::now_secs()),
                 count: Some(count),
+                recorded: true,
             })?;
             shared.io.notify("success", &texts.built_title, &texts.built_body.replace("{count}", &count.to_string()));
             Ok(())
@@ -428,19 +505,19 @@ fn run_full(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, texts: &
     }
 }
 
-fn run_ids(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, ids: &[String]) -> Result<(), String> {
+fn run_ids(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, record: &mut record::Record, ids: &[String]) -> Result<(), String> {
     let reader = ensure_reader(shared, reader)?;
     let roots = source_roots(shared)?;
     set_status(shared, |s| { s.phase = "updating"; s.done = 0; s.total = ids.len() as u64; });
     for (n, chunk) in ids.chunks(PAGE).enumerate() {
         let (items, _) = query_page(shared, "", 0, Some(chunk))?;
-        apply_items(shared, reader, &roots, &items)?;
+        apply_items(shared, reader, record, &roots, &items, Mode::All)?;
         set_status(shared, |s| s.done = ((n + 1) * PAGE).min(ids.len()) as u64);
     }
     Ok(())
 }
 
-fn run_query(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, query: &str) -> Result<(), String> {
+fn run_query(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, record: &mut record::Record, query: &str) -> Result<(), String> {
     let reader = ensure_reader(shared, reader)?;
     let roots = source_roots(shared)?;
     set_status(shared, |s| { s.phase = "updating"; s.done = 0; s.total = 0; });
@@ -450,11 +527,108 @@ fn run_query(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, query: 
         if items.is_empty() {
             break;
         }
-        apply_items(shared, reader, &roots, &items)?;
+        apply_items(shared, reader, record, &roots, &items, Mode::All)?;
         offset += items.len();
         set_status(shared, |s| { s.done = offset as u64; s.total = total.max(offset as u64); });
     }
     Ok(())
+}
+
+/// 確かめに見るメディアの数（記録から取る）と、そのうち実際に探す数
+const PROBE_SAMPLE: usize = 20;
+const PROBE_TRIES: usize = 5;
+
+/// 記録にあるメディアの読みが、本体の全文検索に残っているか。
+/// 記録から何件か取り、今の名前などから読みを作って、そのメディアだけに絞って読みで探す。
+/// 1 件でも当たれば残っている。探せたのに 1 件も当たらなければ消えている（外して入れ直した）。
+/// 記録が空なら確かめることが無いので残っている扱い。探せるメディアが無ければ分からない（None）
+fn readings_present(shared: &Shared, reader: &mut reading::Reader, record: &record::Record) -> Result<Option<bool>, String> {
+    if record.len() == 0 {
+        return Ok(Some(true));
+    }
+    let roots = source_roots(shared)?;
+    let (items, _) = query_page(shared, "", 0, Some(&record.sample(PROBE_SAMPLE)))?;
+    let mut tried = 0;
+    for item in &items {
+        if tried >= PROBE_TRIES {
+            break;
+        }
+        let Some(media_id) = item.get("media_id").and_then(Value::as_str) else { continue };
+        let (sources, raw) = item_sources(item, &roots);
+        let Some(term) = record::probe_term(&reading::media_text(reader, &sources), &raw) else { continue };
+        tried += 1;
+        let r = shared.io.call(
+            "app.media.query",
+            json!({ "query": term, "mediaIds": [media_id], "includeAbsent": true, "limit": 1, "offset": 0 }),
+        )?;
+        if r.get("total").and_then(Value::as_u64).unwrap_or(0) > 0 {
+            return Ok(Some(true));
+        }
+    }
+    Ok(if tried > 0 { Some(false) } else { None })
+}
+
+/// 起動時: 読みが消えていれば（外して入れ直した）、全件を作り直す
+fn run_verify(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, record: &mut record::Record, texts: &Texts) -> Result<(), String> {
+    let present = {
+        let r = ensure_reader(shared, reader)?;
+        readings_present(shared, r, record)?
+    };
+    match present {
+        Some(true) => Ok(()),
+        Some(false) => {
+            shared.io.log("info", "reading-search: the readings were removed (reinstalled?). Rebuilding all");
+            run_full(shared, reader, record, texts)
+        }
+        // 記録のメディアが見つからない（消されたなど）。確かめられないので、作り直して記録を正しくする
+        None => {
+            shared.io.log("info", "reading-search: could not check the readings. Rebuilding all");
+            run_full(shared, reader, record, texts)
+        }
+    }
+}
+
+/// 読みが無いメディアだけ作る。読みが消えていれば（外して入れ直した）、全件を作り直す
+fn run_missing(shared: &Arc<Shared>, reader: &mut Option<reading::Reader>, record: &mut record::Record, texts: &Texts) -> Result<(), String> {
+    let present = {
+        let r = ensure_reader(shared, reader)?;
+        readings_present(shared, r, record)?
+    };
+    if present != Some(true) {
+        return run_full(shared, reader, record, texts);
+    }
+    let result = (|| -> Result<u64, String> {
+        let reader = ensure_reader(shared, reader)?;
+        let roots = source_roots(shared)?;
+        set_status(shared, |s| { s.phase = "building"; s.done = 0; s.total = 0; });
+        let mut offset = 0;
+        let mut added = 0;
+        loop {
+            let (items, total) = query_page(shared, "", offset, None)?;
+            if items.is_empty() {
+                break;
+            }
+            added += apply_items(shared, reader, record, &roots, &items, Mode::MissingOnly)?;
+            record.save()?;
+            offset += items.len();
+            set_status(shared, |s| { s.done = offset as u64; s.total = total.max(offset as u64); });
+        }
+        Ok(added)
+    })();
+    match result {
+        Ok(added) => {
+            // 「何件のメディアに読みがあるか」は全件のときの数なので、足した分を足す
+            let mut state = dict::read_state(&shared.data_dir);
+            state.count = Some(state.count.unwrap_or(0) + added);
+            dict::write_state(&shared.data_dir, &state)?;
+            shared.io.notify("success", &texts.missing_title, &texts.missing_body.replace("{count}", &added.to_string()));
+            Ok(())
+        }
+        Err(e) => {
+            shared.io.notify("error", &texts.failed_title, &e);
+            Err(e)
+        }
+    }
 }
 
 fn ok(id: Value, result: Value) -> Value {

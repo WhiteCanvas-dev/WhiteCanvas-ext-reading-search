@@ -43,6 +43,10 @@ pub struct State {
     pub built_at: Option<u64>,
     /// 読みを入れたメディアの数
     pub count: Option<u64>,
+    /// 読みを入れたメディアの記録（record.rs）を、全件を作ったときから付けているか（T387）。
+    /// 0.1.0 で作った読みには記録が無いので、起動時に 1 度だけ全件を作り直して記録を作る
+    #[serde(default)]
+    pub recorded: bool,
 }
 
 fn state_path(data_dir: &Path) -> PathBuf {

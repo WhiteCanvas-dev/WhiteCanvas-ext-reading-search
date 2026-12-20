@@ -24,12 +24,15 @@ function t(key, params) {
   return s;
 }
 
-/** 全件を作り終えたとき・失敗したときの通知の文言（Native が出す） */
+/** 全件を作り終えたとき・無いものだけ作り終えたとき・失敗したときの通知の文言（Native が出す） */
 function texts() {
   return {
     builtTitle: t('readingSearch.notify.builtTitle'),
     builtBody: t('readingSearch.notify.builtBody'),
     failedTitle: t('readingSearch.notify.failedTitle'),
+    // 「読みが無いものだけ作る」を終えたとき（T387）
+    missingTitle: t('readingSearch.notify.addedTitle'),
+    missingBody: t('readingSearch.notify.addedBody'),
   };
 }
 
@@ -151,9 +154,13 @@ app.ext.provide('readingSearch.status', function () {
   }
   var buttons = [];
   if (!busy) {
-    buttons.push(s.dictionary
-      ? { id: 'rebuild', label: t('readingSearch.button.rebuild') }
-      : { id: 'download', label: t('readingSearch.button.download') });
+    if (!s.dictionary) {
+      buttons.push({ id: 'download', label: t('readingSearch.button.download') });
+    } else {
+      // 全件を作ったあとだけ「無いものだけ」を出す（作る前は全件を作るのと同じなので）
+      if (s.builtAt && s.upToDate) buttons.push({ id: 'missing', label: t('readingSearch.button.missing') });
+      buttons.push({ id: 'rebuild', label: t('readingSearch.button.rebuild') });
+    }
   }
   return { text: text, busy: busy, error: !busy && !!s.error, buttons: buttons };
 });
@@ -163,5 +170,6 @@ app.ext.provide('readingSearch.action', function (params) {
   var button = params && params.button;
   if (button === 'download') return native('reading/download', { texts: texts() });
   if (button === 'rebuild') return native('reading/rebuild', { texts: texts() });
+  if (button === 'missing') return native('reading/missing', { texts: texts() });
   throw new Error('unknown button: ' + button);
 });

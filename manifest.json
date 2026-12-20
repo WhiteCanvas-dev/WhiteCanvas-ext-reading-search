@@ -5,7 +5,7 @@
   "description": "名前・フォルダ名・タグを、ひらがな・カタカナ・ローマ字（ヘボン式・訓令式）でも検索できるようにします。「ねこ」「neko」で「猫の一日」が見つかります。読みの辞書（約 10MB）は設定から取ってきます。",
   "descriptionKey": "readingSearch.manifest.description",
   "author": "WhiteCanvas Dev",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "0.1.6",
   "type": "plugin",
   "runtime": "hybrid",
