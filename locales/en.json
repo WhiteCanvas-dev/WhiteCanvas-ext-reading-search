@@ -1,0 +1,23 @@
+{
+  "readingSearch.manifest.name": "Search by Reading (Kana / Romaji)",
+  "readingSearch.manifest.description": "Lets you search names, folder names and tags written in Japanese by their reading: hiragana, katakana or romaji (Hepburn and Kunrei). \"neko\" finds \"猫の一日\". The reading dictionary (about 10 MB) is downloaded from the settings.",
+  "readingSearch.settings.dictionary.label": "Reading dictionary",
+  "readingSearch.settings.dictionary.description": "The dictionary (IPADIC) used to make readings. After it is downloaded, readings are made for all media. 280,000 items take a few minutes (you can keep using the app).",
+  "readingSearch.settings.about.label": "What you can type",
+  "readingSearch.about": "Readings are added to names (without the extension), folder names inside a source and tag names that contain kanji or kana.\n\nExample: \"猫の一日\"\n  Hiragana  ねこのいちにち\n  Katakana  ネコノイチニチ\n  Hepburn   nekonoichinichi (shi, chi, tsu, fu, ji)\n  Kunrei    nekonoitiniti (si, ti, tu, hu, zi)\n\n- Mixing Hepburn and Kunrei in one word (such as \"shitu\") does not match.\n- A long vowel mark \"ー\" matches both the doubled form (raamen) and the short form (ramen).\n- \"を\" is \"o\" in Hepburn and \"wo\" in Kunrei.\n- Readings come from a dictionary, so names and new words may get a different reading.\n- When a tag or folder is renamed, its readings are made again.",
+  "readingSearch.status.missing": "The dictionary is not installed (about {size} MB). Download it to search by reading.",
+  "readingSearch.status.downloading": "Downloading the dictionary... {percent}%",
+  "readingSearch.status.building": "Making readings... {done} / {total}",
+  "readingSearch.status.buildingStart": "Getting ready to make readings...",
+  "readingSearch.status.updating": "Updating readings...",
+  "readingSearch.status.ready": "{name}. Readings added to {count} items ({date}).",
+  "readingSearch.status.readyNotBuilt": "{name}. Readings have not been made yet.",
+  "readingSearch.status.error": "Failed: {message}",
+  "readingSearch.button.download": "Download dictionary",
+  "readingSearch.button.rebuild": "Make readings again",
+  "readingSearch.notify.missingTitle": "Search by Reading: dictionary not installed",
+  "readingSearch.notify.missingBody": "Download the reading dictionary (about 10 MB) from Settings > Extensions > Search by Reading.",
+  "readingSearch.notify.builtTitle": "You can now search by reading",
+  "readingSearch.notify.builtBody": "Readings added to {count} items.",
+  "readingSearch.notify.failedTitle": "Could not make readings"
+}

@@ -1,0 +1,26 @@
+[package]
+name = "reading-search"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+# WhiteCanvas 本体（src-tauri）のワークスペースとは独立したバイナリ。
+# ビルド後の出力（target/release/reading-search.exe）を ../bin/windows/plugin.exe にコピーする。
+
+[[bin]]
+name = "reading-search"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 形態素解析（読みを作る）。辞書は同梱せず、初めて使うときに取ってきた IPADIC をファイルから読む
+lindera = { version = "7.4.2", default-features = false, features = ["mmap"] }
+# 辞書を取ってくる（video-enhance・wd.tagger と同じ使い方）
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = 3
+strip = true

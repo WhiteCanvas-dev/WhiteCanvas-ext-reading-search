@@ -1,0 +1,23 @@
+{
+  "readingSearch.manifest.name": "ふりがな・ローマ字で検索",
+  "readingSearch.manifest.description": "名前・フォルダ名・タグを、ひらがな・カタカナ・ローマ字（ヘボン式・訓令式）でも検索できるようにします。「ねこ」「neko」で「猫の一日」が見つかります。読みの辞書（約 10MB）は設定から取ってきます。",
+  "readingSearch.settings.dictionary.label": "読みの辞書",
+  "readingSearch.settings.dictionary.description": "読みを作るための辞書（IPADIC）です。取ってくると、すべてのメディアの読みを作ります。28 万件で数分かかります（その間もアプリは使えます）。",
+  "readingSearch.settings.about.label": "当たる打ち方",
+  "readingSearch.about": "名前（拡張子を除く）・ソースの中のフォルダ名・タグの名前のうち、漢字やかなを含むものに読みを付けます。\n\n例: 「猫の一日」\n  ひらがな  ねこのいちにち\n  カタカナ  ネコノイチニチ\n  ヘボン式  nekonoichinichi（shi・chi・tsu・fu・ji）\n  訓令式    nekonoitiniti（si・ti・tu・hu・zi）\n\n・ヘボン式と訓令式を混ぜた打ち方（shitu など）では当たりません。\n・長音の「ー」は、重ねる形（raamen）と伸ばさない形（ramen）のどちらでも当たります。\n・「を」はヘボン式で o、訓令式で wo です。\n・読みは辞書から作るので、人名や新しい言葉は違う読みになることがあります。\n・タグやフォルダの名前を変えると、読みも作り直します。",
+  "readingSearch.status.missing": "辞書が入っていません（約 {size}MB）。取ってくると読みで検索できます。",
+  "readingSearch.status.downloading": "辞書を取ってきています… {percent}%",
+  "readingSearch.status.building": "読みを作っています… {done} / {total} 件",
+  "readingSearch.status.buildingStart": "読みを作る準備をしています…",
+  "readingSearch.status.updating": "読みを入れ直しています…",
+  "readingSearch.status.ready": "{name}。{count} 件に読みを入れました（{date}）。",
+  "readingSearch.status.readyNotBuilt": "{name}。まだ読みを作っていません。",
+  "readingSearch.status.error": "できませんでした: {message}",
+  "readingSearch.button.download": "辞書を取ってくる",
+  "readingSearch.button.rebuild": "読みを作り直す",
+  "readingSearch.notify.missingTitle": "ふりがな・ローマ字で検索: 辞書が入っていません",
+  "readingSearch.notify.missingBody": "設定の Extension の「ふりがな・ローマ字で検索」から、読みの辞書（約 10MB）を取ってきてください。",
+  "readingSearch.notify.builtTitle": "読みで検索できるようになりました",
+  "readingSearch.notify.builtBody": "{count} 件に読みを入れました。",
+  "readingSearch.notify.failedTitle": "読みを作れませんでした"
+}

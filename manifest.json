@@ -1,0 +1,64 @@
+{
+  "id": "reading-search",
+  "name": "ふりがな・ローマ字で検索",
+  "nameKey": "readingSearch.manifest.name",
+  "description": "名前・フォルダ名・タグを、ひらがな・カタカナ・ローマ字（ヘボン式・訓令式）でも検索できるようにします。「ねこ」「neko」で「猫の一日」が見つかります。読みの辞書（約 10MB）は設定から取ってきます。",
+  "descriptionKey": "readingSearch.manifest.description",
+  "author": "WhiteCanvas Dev",
+  "version": "0.1.0",
+  "minAppVersion": "0.1.6",
+  "type": "plugin",
+  "runtime": "hybrid",
+  "permissions": [
+    "media:read",
+    "search:write"
+  ],
+  "entry": "plugins/main.js",
+  "nativeEntry": {
+    "windows": "bin/windows/plugin.exe"
+  },
+  "hooks": [
+    "app-started",
+    "media-indexed",
+    "media-moved",
+    "tags-changed",
+    "tag-renamed",
+    "folder-renamed",
+    "timer"
+  ],
+  "provides": [
+    "readingSearch.status",
+    "readingSearch.action"
+  ],
+  "settings": {
+    "dictionary": {
+      "type": "action",
+      "label": "読みの辞書",
+      "labelKey": "readingSearch.settings.dictionary.label",
+      "description": "読みを作るための辞書（IPADIC）です。取ってくると、すべてのメディアの読みを作ります。28 万件で数分かかります（その間もアプリは使えます）。",
+      "descriptionKey": "readingSearch.settings.dictionary.description",
+      "action": {
+        "status": "readingSearch.status",
+        "run": "readingSearch.action"
+      }
+    },
+    "about": {
+      "type": "info",
+      "label": "当たる打ち方",
+      "labelKey": "readingSearch.settings.about.label",
+      "i18nKey": "readingSearch.about",
+      "collapsible": true
+    }
+  },
+  "locales": {
+    "ja": "locales/ja.json",
+    "en": "locales/en.json"
+  },
+  "group": "tools",
+  "tags": [
+    "search",
+    "japanese",
+    "reading"
+  ],
+  "icon": "<svg viewBox=\"0 0 24 24\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6\" stroke=\"currentColor\" stroke-width=\"1.5\"/><path d=\"M15 15l5 5\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M8 8.5h5M10.5 7v1.5M9 13c1.5-1 2.5-2.6 3-4.5\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\"/></svg>"
+}
